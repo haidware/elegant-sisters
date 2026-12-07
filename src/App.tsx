@@ -555,13 +555,7 @@ type MemberTreeTier = { members: MemberTreeSlot[]; centerLabel: boolean }
 
 function buildMemberTreeTiers(members: Member[], plannedMemberCount = members.length): MemberTreeTier[] {
   const tiers: MemberTreeTier[] = []
-  const membersByRank = new Map(members.map((member) => [member.sort_order + 1, member]))
-  const highestRank = Math.max(0, ...membersByRank.keys())
-  const memberCount = Math.max(plannedMemberCount, highestRank)
-  const slots = Array.from({ length: memberCount }, (_, index) => ({
-    member: membersByRank.get(index + 1) ?? null,
-    rank: index + 1,
-  }))
+  const slots = buildRankedMemberSlots(members, plannedMemberCount)
   let offset = 0
   for (const size of [1, 2, 5, 6]) {
     if (offset >= slots.length) break
@@ -582,6 +576,27 @@ function buildMemberTreeTiers(members: Member[], plannedMemberCount = members.le
   return tiers
 }
 
+function buildRankedMemberSlots(members: Member[], plannedMemberCount: number) {
+  const membersByRank = new Map(members.map((member) => [member.sort_order + 1, member]))
+  const memberCount = Math.max(plannedMemberCount, ...membersByRank.keys(), 0)
+  return Array.from({ length: memberCount }, (_, index) => ({
+    member: membersByRank.get(index + 1) ?? null,
+    rank: index + 1,
+  }))
+}
+
+function buildTriangleMemberTreeTiers(members: Member[], plannedMemberCount: number): MemberTreeTier[] {
+  const slots = buildRankedMemberSlots(members, plannedMemberCount)
+  const tiers: MemberTreeTier[] = []
+  let offset = 0
+  for (let size = 1; offset < slots.length; size += 1) {
+    const tierMembers = slots.slice(offset, offset + size)
+    tiers.push({ members: tierMembers, centerLabel: false })
+    offset += tierMembers.length
+  }
+  return tiers
+}
+
 function getTreeTierColumn(index: number, memberCount: number, centerLabel: boolean) {
   if (centerLabel) return index < 2 ? index + 1 : index + 4
   const columnsByCount: Record<number, number[]> = {
@@ -594,6 +609,10 @@ function getTreeTierColumn(index: number, memberCount: number, centerLabel: bool
     7: [1, 2, 3, 4, 5, 6, 7],
   }
   return columnsByCount[memberCount]?.[index] ?? index + 1
+}
+
+function getTriangleTierColumn(index: number, memberCount: number) {
+  return `${9 - memberCount + index * 2} / span 2`
 }
 
 function MemberTreeCard({ member, number, photo, onSelectMember, style, className = 'member-card' }: {
@@ -1043,58 +1062,30 @@ function TreeExport({ group, members, photos, onClose }: { group: Group; members
         })
       }))
       const canvas = await html2canvas(posterRef.current, {
-        backgroundColor: isElegantTree ? null : '#fffaf0',
+        backgroundColor: '#fffaf0',
         height: posterHeight,
         scale: 3,
         useCORS: true,
         logging: false,
-        onclone: isElegantTree ? (clonedDocument) => {
-          const clonedPoster = clonedDocument.querySelector<HTMLElement>('.tree-poster.is-elegant-sisters')
-          if (clonedPoster) {
-            clonedPoster.style.background = 'transparent'
-            clonedPoster.querySelector('.poster-tree-artwork')?.remove()
-          }
-        } : undefined,
         width: posterWidth,
         windowHeight: posterHeight,
         windowWidth: posterWidth,
       })
-      let exportCanvas = canvas
-      if (isElegantTree) {
-        const artwork = posterRef.current.querySelector<HTMLImageElement>('.poster-tree-artwork')
-        if (!artwork || !artwork.naturalWidth) {
-          throw new Error('The tree artwork could not be loaded.')
-        }
-        const composite = document.createElement('canvas')
-        composite.width = canvas.width
-        composite.height = canvas.height
-        const context = composite.getContext('2d')
-        if (!context) {
-          throw new Error('Unable to prepare the tree poster image.')
-        }
-        context.fillStyle = '#fffaf0'
-        context.fillRect(0, 0, composite.width, composite.height)
-        context.globalAlpha = Number.parseFloat(window.getComputedStyle(artwork).opacity)
-        context.drawImage(artwork, 0, 0, composite.width, composite.height)
-        context.globalAlpha = 1
-        context.drawImage(canvas, 0, 0)
-        exportCanvas = composite
-      }
       const fileName = `${group.slug}-group-tree`
       if (kind === 'png') {
         const anchor = document.createElement('a')
         anchor.download = `${fileName}.png`
-        anchor.href = exportCanvas.toDataURL('image/png')
+        anchor.href = canvas.toDataURL('image/png')
         anchor.click()
       } else {
         const pdf = new jsPDF({ orientation: isElegantTree ? 'portrait' : 'landscape', unit: 'mm', format: 'a4' })
         const pageWidth = pdf.internal.pageSize.getWidth()
         const pageHeight = pdf.internal.pageSize.getHeight()
         const margin = isElegantTree ? 0 : 8
-        const scale = Math.min((pageWidth - margin * 2) / exportCanvas.width, (pageHeight - margin * 2) / exportCanvas.height)
-        const width = exportCanvas.width * scale
-        const height = exportCanvas.height * scale
-        pdf.addImage(exportCanvas.toDataURL('image/png'), 'PNG', (pageWidth - width) / 2, (pageHeight - height) / 2, width, height)
+        const scale = Math.min((pageWidth - margin * 2) / canvas.width, (pageHeight - margin * 2) / canvas.height)
+        const width = canvas.width * scale
+        const height = canvas.height * scale
+        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', (pageWidth - width) / 2, (pageHeight - height) / 2, width, height)
         pdf.save(`${fileName}.pdf`)
       }
     } catch (reason) {
@@ -1123,14 +1114,16 @@ function TreeExport({ group, members, photos, onClose }: { group: Group; members
     isElegantTree ? 'is-elegant-sisters' : '',
     members.length <= 5 ? 'is-sparse' : '',
   ].filter(Boolean).join(' ')
-  const exportTiers = buildMemberTreeTiers(members, getGroupMemberCapacity(group))
-    .filter((tier) => isElegantTree || tier.centerLabel || tier.members.some((slot) => slot.member !== null))
+  const exportTiers = isElegantTree
+    ? buildTriangleMemberTreeTiers(members, getGroupMemberCapacity(group))
+    : buildMemberTreeTiers(members, getGroupMemberCapacity(group))
+      .filter((tier) => tier.centerLabel || tier.members.some((slot) => slot.member !== null))
 
   return (
     <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !working) onClose() }} role="presentation">
       <section aria-labelledby="export-title" aria-modal="true" className="export-modal" role="dialog">
         <div className="modal-heading">
-          <div><div className="eyebrow eyebrow-dark">SHARE YOUR GROUP</div><h2 id="export-title">The member tree, <em>to go.</em></h2><p>A full-page A4 portrait layout, ready for printing or placing in Word.</p></div>
+          <div><div className="eyebrow eyebrow-dark">SHARE YOUR GROUP</div><h2 id="export-title">The member tree, <em>to go.</em></h2><p>{isElegantTree ? 'Full-page A4 portrait with larger member portraits arranged in a triangle.' : 'A clean, portrait-led tree designed for sharing and single-page printing.'}</p></div>
           <button aria-label="Close export" className="icon-button" disabled={working} onClick={onClose} type="button"><X size={20} /></button>
         </div>
         {error && <div className="inline-error" role="alert">{error}</div>}
@@ -1144,9 +1137,6 @@ function TreeExport({ group, members, photos, onClose }: { group: Group; members
               ref={posterRef}
               style={{ height: posterHeight, transform: captureLayout ? 'none' : `scale(${previewScale})`, width: posterWidth }}
             >
-              {isElegantTree && (
-                <img alt="" aria-hidden="true" className="poster-tree-artwork" crossOrigin="anonymous" src="/elegant-sisters-tree.svg?v=4" />
-              )}
               <div className="poster-title">
                 <span className="poster-flourish">✦ &nbsp; ✦ &nbsp; ✦</span>
                 <p>{group.name}</p>
@@ -1156,11 +1146,11 @@ function TreeExport({ group, members, photos, onClose }: { group: Group; members
               </div>
               <div className="poster-members">
                 {exportTiers.map((tier, tierIndex) => (
-                  <div className={tier.centerLabel && !tier.members.length ? 'poster-tier is-sign-only' : 'poster-tier'} key={tierIndex}>
+                  <div className={`poster-tier${tier.centerLabel && !tier.members.length ? ' is-sign-only' : ''}${isElegantTree ? ' is-triangle' : ''}`} key={tierIndex}>
                     {tier.centerLabel && !isElegantTree && <div className="poster-group-sign" style={{ gridColumn: '3 / 6', gridRow: 1 }}>{group.name}</div>}
                     {tier.members.map(({ member, rank }, index) => (
                       member ? (
-                        <div className="poster-member" key={member.id} style={{ gridColumn: getTreeTierColumn(index, tier.members.length, tier.centerLabel && !isElegantTree), gridRow: 1 }}>
+                        <div className="poster-member" key={member.id} style={{ gridColumn: isElegantTree ? getTriangleTierColumn(index, tier.members.length) : getTreeTierColumn(index, tier.members.length, tier.centerLabel), gridRow: 1 }}>
                           <div className="poster-portrait">
                             {member.portrait_url || photos[member.id] ? <img alt="" crossOrigin="anonymous" src={member.portrait_url || photos[member.id]} /> : <Camera size={20} />}
                             <span>{rank}</span>
@@ -1169,7 +1159,7 @@ function TreeExport({ group, members, photos, onClose }: { group: Group; members
                           <small>{member.role_title || 'Member'}</small>
                         </div>
                       ) : isElegantTree ? (
-                        <div aria-label={`Open position ${rank}`} className="poster-member is-empty" key={`slot-${rank}`} style={{ gridColumn: getTreeTierColumn(index, tier.members.length, tier.centerLabel && !isElegantTree), gridRow: 1 }}>
+                        <div aria-label={`Open position ${rank}`} className="poster-member is-empty" key={`slot-${rank}`} style={{ gridColumn: getTriangleTierColumn(index, tier.members.length), gridRow: 1 }}>
                           <div className="poster-portrait"><Camera size={17} /><span>{rank}</span></div>
                           <strong>Open position</strong>
                           <small>Admin to add details</small>
