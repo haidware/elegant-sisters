@@ -980,8 +980,8 @@ function PhotoLightbox({
 
 const treePosterWidth = 1400
 const treePosterHeight = 990
-const elegantTreePosterWidth = 768
-const elegantTreePosterHeight = 1600
+const elegantTreePosterWidth = 1120
+const elegantTreePosterHeight = 1584
 
 function TreeExport({ group, members, photos, onClose }: { group: Group; members: Member[]; photos: Record<string, string>; onClose: () => void }) {
   const posterRef = useRef<HTMLDivElement>(null)
@@ -1090,7 +1090,7 @@ function TreeExport({ group, members, photos, onClose }: { group: Group; members
         const pdf = new jsPDF({ orientation: isElegantTree ? 'portrait' : 'landscape', unit: 'mm', format: 'a4' })
         const pageWidth = pdf.internal.pageSize.getWidth()
         const pageHeight = pdf.internal.pageSize.getHeight()
-        const margin = 8
+        const margin = isElegantTree ? 0 : 8
         const scale = Math.min((pageWidth - margin * 2) / exportCanvas.width, (pageHeight - margin * 2) / exportCanvas.height)
         const width = exportCanvas.width * scale
         const height = exportCanvas.height * scale
@@ -1130,7 +1130,7 @@ function TreeExport({ group, members, photos, onClose }: { group: Group; members
     <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !working) onClose() }} role="presentation">
       <section aria-labelledby="export-title" aria-modal="true" className="export-modal" role="dialog">
         <div className="modal-heading">
-          <div><div className="eyebrow eyebrow-dark">SHARE YOUR GROUP</div><h2 id="export-title">The member tree, <em>to go.</em></h2><p>A clean, portrait-led tree designed for sharing and single-page printing.</p></div>
+          <div><div className="eyebrow eyebrow-dark">SHARE YOUR GROUP</div><h2 id="export-title">The member tree, <em>to go.</em></h2><p>A full-page A4 portrait layout, ready for printing or placing in Word.</p></div>
           <button aria-label="Close export" className="icon-button" disabled={working} onClick={onClose} type="button"><X size={20} /></button>
         </div>
         {error && <div className="inline-error" role="alert">{error}</div>}
@@ -1185,7 +1185,7 @@ function TreeExport({ group, members, photos, onClose }: { group: Group; members
           </div>
         </div>
         <div className="export-actions">
-          <span><ImagePlus size={16} /> {members.length} {members.length === 1 ? 'member' : 'members'} · A4 {isElegantTree ? 'portrait' : 'landscape'} · one page</span>
+          <span><ImagePlus size={16} /> {members.length} {members.length === 1 ? 'member' : 'members'} · A4 {isElegantTree ? 'portrait' : 'landscape'} · full-page layout</span>
           <div>
             <button className="button button-outline" disabled={!ready || working} onClick={() => void exportImage('png')} type="button">
               {working ? <LoaderCircle className="spin" size={16} /> : <Download size={16} />} Download image
